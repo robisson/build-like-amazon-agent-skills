@@ -164,7 +164,7 @@ Approval gates happen during `/design` (when specs are created). Once `/build` s
 
 The agent stops only for one of these four reasons:
 1. **Hard blocker** — sub-agent reports `[!]` and resolution requires human input
-2. **FAILED Post-Implementation Review** — fundamental gap (not minor fixes)
+2. **FAILED Post-Implementation Review** — fundamental gap (not minor fixes), or a blocking finding still open after the second review round
 3. **Green-build gate cannot self-recover** — tests broken in a way the agent cannot fix within scope
 4. **User explicitly asked to pause** — e.g., *"build spec by spec, ask me before each one"* in the original prompt
 

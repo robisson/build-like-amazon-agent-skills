@@ -136,7 +136,7 @@ Every 🚦 GATE below carries one rule. A finding at canonical severity BLOCKING
 - After all 3 spec artifacts (requirements.md, design.md, tasks.md) are approved for a slice, a **Spec Coherence Review** runs automatically before the spec is released to `/build`.
 - This review checks for drift between the spec and the approved Design Document (contradictions, missing traceability, scope creep, dependency feasibility, operational-excellence consistency, one-way door consistency).
 - Output is saved to `.bla/specs/<slice-name>/coherence-review.md` with a structured "Action Items for Build Agent" section that the build agent treats as binding constraints.
-- If the review verdict is **NEEDS REVISION**, go back and fix the spec artifacts before releasing to `/build`.
+- If the review verdict is **NEEDS REVISION**, go back and fix the spec artifacts, then re-review once, before releasing to `/build`. Two rounds at most: a `[BLOCKING]` finding still open after round 2 goes to the user.
 - See `skills/spec-driven-implementation/SKILL.md` → Step 7 for full details and output format.
 
 ## Finding format

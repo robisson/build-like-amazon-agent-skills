@@ -44,6 +44,9 @@ After each task wave completes, re-run the FULL property suite — not just the 
 - Properties from Phase 1 must still pass after Phase 3 is complete
 - If a property that previously passed now fails, this is a **regression** — not a false positive
 
+### Detect Weakened Tests
+Read the diff of every test file that existed before this spec. A green suite proves nothing if the tests were changed to be green. A weakened test is a BLOCKING finding unless `skills/test-driven-development/SKILL.md` → *Changing an Existing Test* allows the change; that section lists what weakens a test and what is allowed. When it is allowed, cite what allows it: the requirement or decision, the owner and expiry date of a quarantine, or the test that covers a deleted one.
+
 ### Flag Implementation Divergence
 Compare the actual implementation against the design.md:
 - Do actual function signatures match design §3 interfaces?
@@ -151,6 +154,7 @@ monotonic clock.
 
 **Date**: [timestamp]
 **Commit**: [hash]
+**Review round**: [1 or 2] of 2
 **Properties tested**: [N]
 **Properties passed**: [N]
 **Properties failed**: [N]

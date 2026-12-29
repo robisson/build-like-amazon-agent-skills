@@ -78,6 +78,7 @@ Reviewers evaluate every PR against these dimensions:
 - [ ] Thread safety considered (if applicable)
 - [ ] No off-by-one errors in loops or boundaries
 - [ ] Tests actually verify the claimed behavior (not just exercising code)
+- [ ] No existing test was weakened, except as `skills/test-driven-development/SKILL.md` → *Changing an Existing Test* allows. A weakened test blocks the merge
 - [ ] No silent data loss or truncation
 
 #### Design

@@ -103,7 +103,7 @@ Override requires: documented justification + senior engineer approval + post-de
 |---------------|---------------|-------------------|
 | "The pipeline is too slow" | A pipeline that catches bugs before production saves more time than it costs | Optimize the pipeline (parallel tests, caching) rather than removing gates |
 | "This fix is urgent, I need to skip gates" | Urgent fixes are exactly when you make mistakes under pressure | Use the emergency pipeline—fewer gates but never zero |
-| "Tests are flaky, we have to ignore them" | Flaky tests mask real failures. Fix them. | Mark flaky tests with expiration dates; fix or delete within 2 weeks |
+| "Tests are flaky, we have to ignore them" | Flaky tests mask real failures. Fix them. | Quarantine the test with an owner and an expiry date, and make it deterministic within 2 weeks (`skills/test-driven-development/SKILL.md` → *Changing an Existing Test*) |
 | "The alarm is a false positive" | You don't know that until you investigate | Fix the alarm signal, don't deploy over it |
 
 ## Red Flags

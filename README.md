@@ -74,7 +74,7 @@ From Medium ceremony upward these commands also append flow events to a JSONL se
 
 ### One step for every harness: take the checker with you
 
-`tools/bla-check` is the only executable in this library and it runs **in your project**, not here: `tasks` refuses to call a spec done while a marker is still open or a `[!]` task has no reason, `links` catches a relative link that does not resolve, `metrics` validates a flow-event series. It is a single standard-library Python 3 file with no dependencies, so one copy is the whole install:
+`tools/bla-check` is the only executable in this library and it runs **in your project**, not here: `tasks` refuses to call a spec done while a marker is still open or a `[!]` task has no reason, and with `snapshot` it names the files a wave changed and no task declared, `links` catches a relative link that does not resolve, `metrics` validates a flow-event series. It is a single standard-library Python 3 file with no dependencies, so one copy is the whole install:
 
 ```bash
 mkdir -p tools && cp build-like-amazon-agent-skills/tools/bla-check tools/bla-check

@@ -77,6 +77,7 @@ Here the contract is also an *object* of review, not only a source of criteria: 
 - **The missing timeout**: Any network call (HTTP, database, queue) without explicit timeout configuration.
 - **The hardcoded secret**: API keys, passwords, or credentials in source code.
 - **The test that tests nothing**: Tests that always pass regardless of implementation (mocking the thing being tested).
+- **The weakened test**: An existing test that passes because it now asks for less — a loosened assertion, a removed or skipped case, a wider tolerance, a retry, a regenerated snapshot. Read the diff of the test files for what was *removed*. It is a [blocker] unless `skills/test-driven-development/SKILL.md` → *Changing an Existing Test* allows the change: the regression it caught is still there, and nothing reports it any more.
 - **The N+1 query**: Querying in a loop when a single batch query would work.
 - **The unbounded collection**: Lists, maps, or queues that grow without limit.
 - **The race condition**: Shared mutable state without synchronization, check-then-act without atomicity.

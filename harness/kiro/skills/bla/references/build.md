@@ -24,7 +24,7 @@ The agent MAY only stop autonomous execution when one of these is true:
 - **Hard blocker**: a sub-agent reports `[!]` blocked and the blocker requires human input (missing credential, missing upstream service, ambiguous design that needs clarification, etc.). Mark the task `[!]` with reason and present.
 
   Not every `[!]` is a hard blocker, and the difference decides whether execution stops. If the blocker **requires human input** to resolve, stop and present. If the blocker is **workaroundable or merely local** — one task cannot proceed but the rest of the wave can — mark that task `[!]` with its reason, leave its dependents `[ ]`, and let the wave finish. Both outcomes use the same four markers; no new state is introduced.
-- **Failed Post-Implementation Review**: verdict is `FAILED` (fundamentally wrong implementation, requirement entirely unimplemented, architectural gap). Present `implementation-review.md` and wait for guidance.
+- **Failed Post-Implementation Review**: verdict is `FAILED` (fundamentally wrong implementation, requirement entirely unimplemented, architectural gap, or a blocking finding still open after the second review round). Present `implementation-review.md` and wait for guidance.
 - **Green-build gate fails and cannot self-recover**: tests broken in a way that cannot be fixed with a follow-up task within scope.
 - **The user explicitly asked to pause/checkpoint** (see override below).
 
@@ -118,12 +118,17 @@ Before executing anything, classify the invocation against the repo state and th
 
    For each wave, the orchestrator follows this sequence:
 
-   1. **Before dispatching the wave**: edit `tasks.md` and flip every task in the wave from `- [ ]` to `- [-]`. Save the file. *Then* dispatch sub-agents. This ordering is critical: if the session is interrupted between the edit and the dispatch, a resume can scan `[-]` markers and pick up cleanly.
-   2. **While sub-agents work**: do not touch `tasks.md`.
-   3. **As each sub-agent reports back**: if it succeeded, edit `tasks.md` and flip its task from `- [-]` to `- [x]`. If it reports a blocker, flip to `- [!]` with the reason inline.
-   4. **Before declaring the wave complete**: re-read `tasks.md` and verify that *every* task in the wave is `[x]` or `[!]`. If any task is still `[ ]` or `[-]`, you have a bug — either a sub-agent finished without reporting, or you skipped a transition. Stop and reconcile. The single exception: a task left `[ ]` because it was **not dispatched** (a dependency ended `[!]`) is not a bug, but it must be named explicitly in the wave report alongside the blocking task. Where a Python 3 runtime is available, `python3 tools/bla-check tasks .bla/specs/<slice-name> --wave <n>` performs this same marker check mechanically over the wave that is closing; `--wave <n>` is what keeps it honest mid-build, since a task in a later wave is legitimately still `[ ]` here and the unscoped run would report it. What to do when the runtime is unavailable is defined once, at the Post-Implementation Review's marker check.
+   1. **Before dispatching the wave**: where the tool is available, run `python3 tools/bla-check snapshot`; it prints an id that step 4 compares the disk against. Edit `tasks.md`: flip every task in the wave from `- [ ]` to `- [-]`, and write the id on a line of its own under the wave's first task, outside the JSON (`_Wave 2 snapshot: <id>_`), so a resumed wave reuses it instead of taking a new one. Save the file. *Then* dispatch sub-agents. This ordering is critical: if the session is interrupted between the edit and the dispatch, a resume can scan `[-]` markers and pick up cleanly.
+   2. **While sub-agents work**: do not touch `tasks.md`, except to record a path you grant to a task (*When a task needs a path outside its `Writes`*, below).
+   3. **As each sub-agent reports back**: if it succeeded, edit `tasks.md` and flip its task from `- [-]` to `- [x]`. If it reports a blocker, flip to `- [!]` with the reason inline. If it asks for a path outside its `Writes`, answer it first.
+   4. **Before declaring the wave complete**: re-read `tasks.md` and verify that *every* task in the wave is `[x]` or `[!]`. If any task is still `[ ]` or `[-]`, you have a bug — either a sub-agent finished without reporting, or you skipped a transition. Stop and reconcile. The single exception: a task left `[ ]` because it was **not dispatched** (a dependency ended `[!]`) is not a bug, but it must be named explicitly in the wave report alongside the blocking task. Where a Python 3 runtime is available, `python3 tools/bla-check tasks .bla/specs/<slice-name> --wave <n> --since <snapshot-id>` performs this same marker check mechanically over the wave that is closing; `--wave <n>` is what keeps it honest mid-build, since a task in a later wave is legitimately still `[ ]` here and the unscoped run would report it. What to do when the runtime is unavailable is defined once, at the Post-Implementation Review's marker check.
 
-      Then reconcile the claim against reality. Record the git ref before dispatching the wave, and at the close run `git diff --name-only <wave-start-ref>` to list every path the wave actually changed. The spec's own bookkeeping — `.bla/specs/<slice-name>/tasks.md` and everything under `.bla/specs/<slice-name>/.reports/` — is claimed by the orchestrator and by the sub-agents' own reports, is written by the protocol above rather than by any task, and is therefore excluded from the comparison; no task declares it and none should. Each remaining path must appear in the `writes` set of some task **in this wave** — a path claimed only by a task in an earlier wave is unclaimed here, because the claim has to live where the change happened. **Unclaimed changed paths block stage completion**: the task that produced the path goes to `[!]` with the path named in the reason, not to `[x]`, and the wave does not close until either `tasks.md` claims the path or the change is reverted. This catches the case the declared sets cannot: two tasks that did not collide on paper and did collide on disk. Outside a git working tree the comparison is unavailable — say so in one line and continue, for the same reason the marker check degrades rather than blocking.
+      Then reconcile the claim against reality. `--since <snapshot-id>` makes that same run list every path that changed since the wave was dispatched, new files included, and report each one that no task in the wave declares as `FALHA [wave-path-unclaimed]`. Do not substitute `git diff <ref>` for it: that never lists a new untracked file, and it blames this wave for what earlier waves left uncommitted. The spec's own bookkeeping — `.bla/specs/<slice-name>/tasks.md` and everything under `.bla/specs/<slice-name>/.reports/` — is claimed by the orchestrator and by the sub-agents' own reports, is written by the protocol above rather than by any task, and is therefore excluded from the comparison; no task declares it and none should. Each remaining path must appear in the `writes` set of some task **in this wave** — a path claimed only by a task in an earlier wave is unclaimed here, because the claim has to live where the change happened. **Unclaimed changed paths block stage completion**: the task that produced the path goes to `[!]` with the path named in the reason, not to `[x]`, and the wave does not close until either `tasks.md` claims the path or the change is reverted. Revert only what a task of this wave reports having written: a path no task reports may be the user's own work, so leave it as it is, name it in the wave report and in the end-of-build summary, and close the wave without it. This catches the case the declared sets cannot: two tasks that did not collide on paper and did collide on disk. The comparison is unavailable outside a git working tree, without the tool, when `snapshot` failed, or when the tool answers `wave-ref-unresolved` because the id was taken in another clone or git has pruned it — say so in one line, compare the files each report lists with that task's `Writes` instead, and continue, for the same reason the marker check degrades rather than blocking.
+
+      **Give every carried finding a destination.** Each report ends with what its author noticed outside the task (*What the sub-agent reports back*, below). Copy each one into the `## Carried Findings` table of `tasks.md`, and fill its `Destination` before the next wave is dispatched or, after the last wave, before the Post-Implementation Review; for a finding from the review fixes, before round 2, and then only the last two destinations are available — a finding with no destination is lost the moment this context is. There are three:
+      - **`Task N.N`** — an approved requirement covers it. Add the task to a later wave, with its `Writes`, in the document and in the graph.
+      - **`Not doing: <reason>`** — nothing breaks if it stays, and the reason says why. Not available for a finding at canonical severity BLOCKING.
+      - **`User decides: <the decision>`** — it is real and no approved requirement covers it. Building it would be scope creep, and only the user can accept its risk. At canonical severity BLOCKING it is a hard blocker: stop and present it. Below that it does not stop the build, and the end-of-build summary lists it. The user's answer replaces this entry: a `Task N.N`, or `Accepted: <reason>` with its row in the accepted-risk table.
 
       At Medium and Large, a task may not be flipped to `[x]` without its evidence on disk: `.bla/specs/<slice-name>/.reports/<task-id>.md` must exist and its first line must be `**Agent:** <task-id>`. A task whose work is done but whose evidence file is missing stays out of `[x]` until the sub-agent's report is written. Be honest about what this buys, because it is less than it looks: nothing refuses the write at the moment it is skipped, so the omission is not prevented — it is converted from an invisible one into a visible finding at the wave close, where `python3 tools/bla-check tasks .bla/specs/<slice-name> --wave <n>` names it `FALHA [task-evidence-missing]`. The tool only looks when `.bla/specs/<slice-name>/.reports/` exists, so a Trivial or Small change that never opted in is never failed for it.
    5. **Only then** advance to the next wave.
@@ -135,6 +140,13 @@ Before executing anything, classify the invocation against the repo state and th
    - `[!]` = blocked; check whether the blocker is resolved.
    - `[x]` and `[ ]` = trustworthy as-is.
    - Continue from the first `[ ]` task whose dependencies are all `[x]`.
+
+   **When a task needs a path outside its `Writes`.** It is common: a test pins the old version, a document sentence became false. The sub-agent does not write the path. It asks, giving the path and the reason; where the harness has no channel to ask in mid-task, it finishes what it can and returns `Needs a path`. The orchestrator gives the first answer that applies:
+   - **The change would alter a frozen contract, open a one-way door or add behaviour no requirement asks for** → no. A larger `Writes` is not an approval: mark the task `[!]` if it cannot be done without the path, or carry the finding.
+   - **Another task in this wave declares the path** → not yet. The sub-agent finishes the rest and reports. Once every task in the wave has reported, and `Needs a path` counts as a report, the orchestrator dispatches the pending changes one at a time. Do not declare the path a second time: the wave already claims it, and `bla-check` reads a double claim as a parallel write.
+   - **Anything else** → yes. Add the path to the task's `Writes` annotation *and* to `writes` in the graph first, then let the sub-agent continue, or dispatch it again with what it already did.
+
+   **Generated files are regenerated, never merged by hand.** When a lockfile, a generated client or an index conflicts, resolve its sources, run its generator again and re-run the tests that read it. For a lockfile, keep one side and run the package manager's install, not its update, so no version moves that neither task asked for. A snapshot or golden file is an assertion before it is a generated file: `skills/test-driven-development/SKILL.md` → *Changing an Existing Test* decides whether it may be regenerated at all.
 
    ⛔ **Anti-pattern**: dispatching a sub-agent for Task 2.3 while `tasks.md` still shows `- [ ]` for Task 2.3. The file no longer reflects reality, and any interruption corrupts the resume path.
 
@@ -162,16 +174,21 @@ Before executing anything, classify the invocation against the repo state and th
    - File paths and interfaces it will need to touch (from design.md components section)
    - Any constraints from previous waves (e.g., "Task 1.2 created the schema at src/models/user.ts — use that interface")
    - An explicit instruction: **"Do not edit `tasks.md`. Report your status back when done; the orchestrator updates the file."**
+   - Its `Writes`, with the instruction: **"Write only these paths. If you need another one, ask before you write it."**
+   - The instruction: **"Do not weaken an existing test to make it pass"**, with the rules in `skills/test-driven-development/SKILL.md` → *Changing an Existing Test*
 
    **What the sub-agent reports back:**
    At completion, the sub-agent must return one of:
    - **Success** — task implemented, tests written and passing, with a summary of files changed.
    - **Blocked** — describe the blocker concretely (e.g., "Task 2.3 cannot proceed because the upstream contract from Task 1.4 is missing field X").
    - **Failed** — implementation attempted but tests fail or acceptance criteria are not met; include what was tried.
+   - **Needs a path** — the task needs to write a path outside its `Writes`; name the path, the reason, and what is already done.
 
-   The orchestrator then translates that report into the correct marker in `tasks.md` (`[x]`, `[!]`, or revert to `[ ]` for retry).
+   Whichever it is, the report ends with **Outside this task**: each defect, stale line or risk the sub-agent noticed and did not touch, as `file:line — what is wrong`, or `none`. It reports them and does not fix them.
 
-   **At Medium and Large, the report is also written to disk.** Before reporting back, the sub-agent writes `.bla/specs/<slice-name>/.reports/<task-id>.md` whose **first line** is exactly `**Agent:** <task-id>` — that line is the marker the orchestrator and `tools/bla-check` match on — followed by the files it touched, the test commands it ran verbatim, and their summarised output. It is the sub-agent's own file and nobody else's: writing it is not an exception to "do not edit `tasks.md`". Trivial and Small are excluded, because no sub-agent is dispatched at those levels and there is no report to persist.
+   The orchestrator then translates that report into the correct marker in `tasks.md` (`[x]`, `[!]`, or revert to `[ ]` for retry; `Needs a path` keeps `[-]` until it is answered).
+
+   **At Medium and Large, the report is also written to disk.** Before reporting back, the sub-agent writes `.bla/specs/<slice-name>/.reports/<task-id>.md` whose **first line** is exactly `**Agent:** <task-id>` — that line is the marker the orchestrator and `tools/bla-check` match on — followed by the files it touched, the test commands it ran verbatim, their summarised output, and the **Outside this task** list. It is the sub-agent's own file and nobody else's: writing it is not an exception to "do not edit `tasks.md`". Trivial and Small are excluded, because no sub-agent is dispatched at those levels and there is no report to persist.
 
    ⛔ **Anti-pattern**: Dispatching a sub-agent with only "implement Task 2.3" and no context. The sub-agent will guess, hallucinate interfaces, or duplicate work.
 
@@ -194,6 +211,7 @@ Apply these practices from the skill chain:
 - Unit tests for logic, integration tests for boundaries, contract tests for APIs.
 - Tests must be deterministic, fast, and independent.
 - Every bug fix starts with a failing test that reproduces the bug.
+- An existing test that turns red is fixed in the code. The test itself changes only as `skills/test-driven-development/SKILL.md` → *Changing an Existing Test* allows.
 
 #### Operational Code
 - Code must be observable: structured logging, metrics emission, trace propagation.
@@ -246,7 +264,8 @@ After ALL tasks in a spec's `tasks.md` are marked `[x]` (or `[!]` with a documen
 - the spec artifacts — `requirements.md`, `design.md` (§6 Properties table included) and `tasks.md` with its final markers;
 - the frozen API contract the implementation was built against;
 - the diff under review, and the scope it was allowed to touch;
-- the action items from `coherence-review.md` that bound this spec.
+- the action items from `coherence-review.md` that bound this spec;
+- the review round, and in round 2 the previous `implementation-review.md`.
 
 Do **not** pass your justifications for any of it: no "we did X because Y", no walkthrough of your reasoning, no defence of a shortcut. A reviewer handed the author's reasoning reviews the reasoning and approves it, which is how a self-check disguises itself as a review.
 
@@ -260,6 +279,7 @@ For **Trivial** and **Small** changes, continue with persona activation in this 
 4. Do PBT properties pass (if defined in design.md)?
 5. Is there code that wasn't specified in any requirement? (scope creep)
 6. Does the implementation introduce operational concerns not addressed in design.md?
+7. Was an existing test weakened in a way `skills/test-driven-development/SKILL.md` → *Changing an Existing Test* does not allow? That is `[FIX REQUIRED]`.
 
 ### Review Output Format
 
@@ -269,6 +289,8 @@ Produce the following structured review and save it to `.bla/specs/<slice-name>/
 ## Implementation Review — [Spec Name]
 
 ### Verdict: PASSED | PASSED WITH FIXES NEEDED | FAILED
+
+**Review round**: 1 of 2
 
 ### Requirement Coverage
 | Requirement | Acceptance Criteria | Implementation | Status |
@@ -285,9 +307,9 @@ Produce the following structured review and save it to `.bla/specs/<slice-name>/
 - [OK] No unspecified code found — implementation is within scope.
 
 ### Fix Tasks (append to tasks.md as "Phase N+1: Review Fixes")
-- [ ] Fix: Add input validation handler for Req 1.2 (Size: S, Design: §3.3, Requirements: 1.2)
-- [ ] Fix: Add error-path logging for Req 2.1 (Size: S, Design: §3.5, Requirements: 2.1)
-- [ ] Fix: Add edge case test for AC 3.2.c (Size: S, Requirements: 3.2)
+- [ ] **Task 6.1** Fix F-01: add the input validation handler (Size: S, Design: §3.3, Requirements: 1.2, Wave: 10, Writes: handler.ts, handler.test.ts)
+- [ ] **Task 6.2** Fix F-02: add the error-path logging (Size: S, Design: §3.5, Requirements: 2.1, Wave: 10, Writes: middleware.ts, middleware.test.ts)
+- [ ] **Task 6.3** Fix F-03: add the edge case test for AC 3.2.c (Size: S, Requirements: 3.2, Wave: 11, Writes: handler.test.ts)
 ```
 
 ### Finding format
@@ -319,10 +341,17 @@ Order the findings by impact. The rule is literal: **priority is impact, never c
 
 **Who produces what.** Three roles, and none of them is the same agent wearing a different hat. The **review is produced by the dispatched `agents/implementation-verifier.md`**, never by the orchestrator that wrote the code: the producer of an artifact cannot be the reviewer of it, and a self-check that finds nothing is indistinguishable from a review that was never run. The **fix tasks are executed by the orchestrator** (or by the sub-agents it dispatches for them), because the verifier must not touch the implementation it verified. The **re-verification after the fixes is a fresh dispatch** of the verifier — a new reviewer instance reading the code as it now stands, with the previous `implementation-review.md` as input so the findings keep their IDs — and never a self-check by whoever applied the fix. None of this adds a human gate: `/build` stays autonomous end to end. What changes is only who produces the report and who revalidates it.
 
+**Two rounds at most.** A round is one dispatch of the verifier: the review is round 1, and the re-verification after the fixes is round 2, which covers the flagged items and what the fixes changed. There is no round 3 on your own initiative. When the user decides on a further change after round 2, that decision includes one more review, of that change only. The report states its round, so an interrupted build resumes with the right count.
+
+- A `[FIX REQUIRED]` finding still open after round 2, or a new one the fix introduced, turns the verdict into `FAILED`: a second attempt on the same reading of the problem is how a build loops for a day, and the user decides instead. A fix task that ended `[!]` leaves its finding open, so it counts here.
+- An acceptance criterion whose own task is `[!]` is a blocked task, not a finding: the coverage table shows it as blocked and names the task, and it does not make round 2 `FAILED`.
+- A `[MINOR]` finding still open stays `OPEN` in the report and holds nothing.
+- `PASSED` closes the review, and `/build` does not reopen it. A failure the user brings back later is new work.
+
 | Verdict | Action |
 |---------|--------|
 | **PASSED** | Proceed to next spec or `/deploy` **without asking the user**. No fixes needed. This verdict is only available when no BLOCKING finding is open: it is the gate opening, not a note. |
-| **PASSED WITH FIXES NEEDED** | Append "Fix Tasks" to `tasks.md` as a new `## Phase N+1: Review Fixes`. Execute these fix tasks IMMEDIATELY — **no human gate needed** (these are minor, within-scope fixes), because executing them is how the open findings get closed. Do not proceed while one is still open. After fixes are done, re-verify only the fixed items — by a fresh dispatch of the verifier, not by the agent that applied the fix — then proceed to the next spec. |
+| **PASSED WITH FIXES NEEDED** | Append "Fix Tasks" to `tasks.md` as a new `## Phase N+1: Review Fixes`. Execute these fix tasks IMMEDIATELY — **no human gate needed** (these are minor, within-scope fixes), because executing them is how the open findings get closed. Do not proceed while one is still open. After fixes are done, re-verify only the fixed items and what the fixes changed — by a fresh dispatch of the verifier, not by the agent that applied the fix — then proceed to the next spec. That re-verification is round 2, the last one. |
 | **FAILED** | STOP. Present the review to the user for a decision. Do NOT auto-fix — the scope of failure requires human judgment (possible design gap, missing requirement, or fundamental misunderstanding). This is one of the four valid stop reasons. |
 
 ### Execution Rules
@@ -337,10 +366,10 @@ Order the findings by impact. The rule is literal: **priority is impact, never c
    - **Periodic nudge**: Read the `Builds without update` counter from `.bla/implementation-memory.md`. If ≥3, include in end-of-build summary: "You have had N builds without memory update. Would you like a quick Quality Memory Review?"
    - **Show diff on update**: When memory is updated, show the rule IDs added/merged/removed directly in the response.
 6. **If PASSED WITH FIXES NEEDED**:
-   - Append the "Fix Tasks" section to `tasks.md` under a new phase header: `## Phase N+1: Review Fixes`
+   - Append the "Fix Tasks" section to `tasks.md` under a new phase header: `## Phase N+1: Review Fixes`. Each fix is a task like any other: an ID (`Task <N+1>.<k>`), its `Writes`, a new wave after the last one, and an entry in the dependency graph. Without them the wave protocol and `bla-check` have nothing to check.
    - Add a green-build gate: `✅ **Green-build gate**: All prior phases pass. Review fixes are isolated corrections.`
    - Execute the fix tasks following normal task execution rules (TDD, operational code, incremental implementation). The orchestrator owns these; the verifier that reported them does not touch the code.
-   - After all fix tasks are `[x]`, re-run verification ONLY on the items that were flagged — not a full re-review — as a **fresh dispatch** of `agents/implementation-verifier.md`, given the previous `implementation-review.md` so each finding keeps its ID and moves to `FIXED`. The agent that applied a fix never certifies its own fix.
+   - After every fix task is `[x]` or `[!]`, re-run verification ONLY on the items that were flagged and on what the fixes changed — not a full re-review — as a **fresh dispatch** of `agents/implementation-verifier.md`, given the previous `implementation-review.md` so each finding keeps its ID and moves to `FIXED`. The agent that applied a fix never certifies its own fix. This is round 2: a `[FIX REQUIRED]` finding left open here makes the verdict `FAILED`.
    - Then trigger the semi-automatic memory extraction (step 5 above).
 7. **If PASSED**: Mark spec as DONE. Update `tasks.md` status. **Proceed to the next spec immediately — do NOT ask the user for permission.** Only stop if this is the last spec in `.bla/specs/`.
 8. **If FAILED**: Present `implementation-review.md` to the user with a clear explanation of what failed and why auto-fix is insufficient.
@@ -354,6 +383,7 @@ Order the findings by impact. The rule is literal: **priority is impact, never c
 | Each fix is Size S or M | Fixes would be Size L or XL |
 | No requirement is completely unaddressed | One or more requirements are entirely unimplemented |
 | Within the architecture described in design.md | Requires architectural changes not in design.md |
+| Round 1, with the fixes still to be tried | Round 2, with a `[FIX REQUIRED]` finding still open |
 
 ---
 
@@ -396,6 +426,11 @@ Next steps:
 
 Blocked items needing your attention:
 - spec-3 / Task 4.2: <reason — what's needed from user>
+
+Findings that need your decision: <every `User decides` row, or none>
+- spec-1 / Task 2.1: <file:line — what is wrong — the decision>
+
+Changed files no task reported: <paths, or none>
 ```
 
 When the blocked count is greater than zero, the same body is used with the warning header instead, and the blocked items are the first thing the user reads:

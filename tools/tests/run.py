@@ -11,8 +11,10 @@ Run from anywhere: python3 tools/tests/run.py
 
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "fixtures")
@@ -110,6 +112,148 @@ def run(argv):
     return process.returncode, output
 
 
+SPEC = ".bla/specs/slice"
+WAVE_TASKS = """# Tasks
+
+- [x] **Task 1.1** First
+- [x] **Task 2.1** Second
+- [x] **Task 2.2** Third
+
+```json
+{"tasks": {
+  "1.1": {"depends_on": [], "wave": 1%s},
+  "2.1": {"depends_on": ["1.1"], "wave": 2%s},
+  "2.2": {"depends_on": ["1.1"], "wave": 2}
+}}
+```
+"""
+
+
+def wave_path_cases():
+    """Yield (name, problems) for `snapshot` and `tasks --since`.
+
+    These need a git working tree with real changes in it, which a fixture directory
+    cannot hold, so each case builds one in a temporary directory.
+    """
+    def git(root, *args):
+        subprocess.run(
+            ["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com",
+             "-c", "commit.gpgsign=false"] + list(args),
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def write(root, path, text):
+        full = os.path.join(root, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def project(root, declared=True):
+        """A committed project, then an uncommitted wave 1, as `/build` leaves it."""
+        writes = (', "writes": ["src/one.py"]', ', "writes": ["src/two.py", "gen/"]')
+        write(root, SPEC + "/tasks.md", WAVE_TASKS % (writes if declared else ("", "")))
+        write(root, "src/one.py", "1\n")
+        write(root, "src/old.py", "old\n")
+        write(root, "notes.txt", "untracked before the wave\n")
+        git(root, "init", "-q")
+        git(root, "add", "src", ".bla")
+        git(root, "commit", "-q", "-m", "base")
+        write(root, "src/one.py", "1 changed by wave 1\n")
+
+    def verdict(result, code, present=(), absent=()):
+        problems = []
+        if result[0] != code:
+            problems.append("expected exit %d got %d" % (code, result[0]))
+        problems += ["missing %r" % text for text in present if text not in result[1]]
+        problems += ["unexpected %r" % text for text in absent if text in result[1]]
+        if problems:
+            problems.append("output: %r" % result[1])
+        return problems
+
+    with tempfile.TemporaryDirectory() as root:
+        project(root)
+        spec = os.path.join(root, SPEC)
+        code, output = run(["snapshot", root])
+        before = output.strip()
+        yield "snapshot-prints-an-id", verdict((code, output), 0) or (
+            [] if re.match(r"^[0-9a-f]{40,64}$", before) else ["not an id: %r" % output])
+        staged = subprocess.check_output(["git", "-C", root, "diff", "--cached", "--name-only"])
+        yield "snapshot-leaves-the-index-alone", ["staged: %r" % staged] if staged else []
+
+        # Work of an earlier wave and files nobody tracks predate the snapshot, so
+        # neither is blamed on this wave. Its own claims and bookkeeping pass too.
+        write(root, "src/two.py", "2\n")
+        write(root, "gen/deep/file.py", "generated\n")
+        write(root, SPEC + "/.reports/2.1.md", "**Agent:** 2.1\n")
+        write(root, SPEC + "/.reports/2.2.md", "**Agent:** 2.2\n")
+        write(root, SPEC + "/tasks.md",
+              open(os.path.join(spec, "tasks.md"), encoding="utf-8").read() + "\nNote.\n")
+        since = ["tasks", spec, "--wave", "2", "--since"]
+        yield "since-clean-wave", verdict(
+            run(since + [before]), 0, [], ["FALHA", "wave-paths-unchecked"])
+
+        # A new file git does not track, a deletion, and a file only wave 1 declares.
+        write(root, "src/surprise.py", "undeclared\n")
+        os.remove(os.path.join(root, "src/old.py"))
+        write(root, "src/one.py", "changed again by wave 2\n")
+        yield "since-unclaimed-paths", verdict(
+            run(since + [before]), 1,
+            ["FALHA [wave-path-unclaimed]", "src/surprise.py", "src/old.py", "src/one.py"],
+            ["src/two.py", "gen/deep", "notes.txt", ".reports"])
+
+        # A commit is a valid starting point as well.
+        yield "since-accepts-a-commit", verdict(
+            run(since + ["HEAD"]), 1, ["src/surprise.py"], ["src/two.py"])
+        yield "since-empty-wave", verdict(
+            run(["tasks", spec, "--wave", "9", "--since", before]), 0,
+            ["AVISO [wave-scope-empty]"], ["FALHA"])
+        yield "since-unknown-id", verdict(
+            run(since + ["no-such-id"]), 1, ["FALHA [wave-ref-unresolved]"],
+            ["FALHA [wave-path-unclaimed]"])
+
+    with tempfile.TemporaryDirectory() as root:
+        # `writes` is relative to the project that holds .bla/, not to the git root.
+        project(os.path.join(root, "app"))
+        nested = os.path.join(root, "app", SPEC)
+        code, output = run(["snapshot", os.path.join(root, "app")])
+        write(root, "app/src/two.py", "2\n")
+        write(root, "app/src/surprise.py", "undeclared\n")
+        yield "since-project-below-git-root", verdict(
+            run(["tasks", nested, "--wave", "2", "--since", output.strip()]), 1,
+            [" src/surprise.py "], ["src/two.py"])
+
+    with tempfile.TemporaryDirectory() as root:
+        # Ignoring a file that was already there is not a change to that file.
+        project(root)
+        write(root, "dist/old.js", "built before the wave\n")
+        code, output = run(["snapshot", root])
+        write(root, ".gitignore", "dist/\n")
+        yield "since-newly-ignored-file", verdict(
+            run(["tasks", os.path.join(root, SPEC), "--wave", "2", "--since", output.strip()]),
+            1, [".gitignore changed"], ["dist/old.js"])
+
+    with tempfile.TemporaryDirectory() as root:
+        project(root)
+        write(root, SPEC + "/tasks.md", "# Tasks\n\n- [x] **Task 1.1** First\n")
+        yield "since-without-graph", verdict(
+            run(["tasks", os.path.join(root, SPEC), "--since", "HEAD"]), 0,
+            ["AVISO [task-graph-absent]", "AVISO [wave-paths-unchecked]"], ["FALHA"])
+
+    with tempfile.TemporaryDirectory() as root:
+        project(root, declared=False)
+        code, output = run(["snapshot", root])
+        write(root, "src/surprise.py", "undeclared\n")
+        yield "since-spec-without-writes", verdict(
+            run(["tasks", os.path.join(root, SPEC), "--wave", "2", "--since", output.strip()]),
+            0, ["AVISO [wave-paths-unchecked]"], ["FALHA"])
+
+    with tempfile.TemporaryDirectory() as root:
+        write(root, SPEC + "/tasks.md", WAVE_TASKS % ("", ', "writes": ["src/two.py"]'))
+        yield "since-outside-git", verdict(
+            run(["tasks", os.path.join(root, SPEC), "--wave", "2", "--since", "HEAD"]),
+            0, ["AVISO [wave-paths-unchecked]"], ["FALHA"])
+        yield "snapshot-outside-git", verdict(run(["snapshot", root]), 2, ["not a git"])
+
+
 def main():
     passed = 0
     failed = 0
@@ -177,6 +321,14 @@ def main():
     else:
         passed += 1
         print("ok json-contract")
+
+    for name, problems in wave_path_cases():
+        if problems:
+            failed += 1
+            print("FAIL %s: %s" % (name, "; ".join(problems)))
+        else:
+            passed += 1
+            print("ok %s" % name)
 
     tail = "%d passed, %d failed" % (passed, failed)
     if skipped:

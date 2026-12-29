@@ -221,7 +221,7 @@ Parallel execution within a wave is safe only when **both** of these invariants 
 1. **No intra-wave logical dependency.** No task in the wave consumes an output produced by another task in the same wave. This one the `task-planner` does guarantee — it is exactly what the dependency graph models — and `python3 tools/bla-check tasks .bla/specs/<slice-name>` re-reads the emitted graph and reports `FALHA [wave-dep-intra]` where the guarantee slipped, because `/build` dispatches only tasks whose dependencies are all `[x]` and a task depending on a wave-mate is therefore never dispatched in that wave.
 2. **No intersection of files written within the wave.** No two tasks in the wave write the same file. This one the graph models too: `skills/spec-driven-implementation/templates/tasks-template.md` carries `depends_on`, `wave`, `size`, `type`, `door` and `writes` per task, and `writes` is the declared set of paths that task changes. The invariant is therefore checkable by comparing the declared sets: for every pair of tasks in one wave, the intersection of their `writes` must be **empty**, where a path ending in `/` is a directory and collides with everything beneath it. `python3 tools/bla-check tasks .bla/specs/<slice-name>` performs that comparison and reports `FALHA [wave-writes-intersection]`. A task that changes no file in the repository declares no `writes`, and there is then nothing to intersect on its behalf.
 
-Because a declared set can be wrong where a read cannot — a task may write a file it never declared — the check is necessary and not sufficient, and the serialisation rule is unchanged. When two tasks in the same wave must write the same file — a barrel of exports, a router registration, a schema migration — the intersection is mandatory and parallel execution would produce a lost write or a conflict. Serialise them: keep one task in the wave and move the colliding task to the next wave. `/build` closes the gap at the other end, by comparing the union of the wave's declared `writes` against the paths `git` says actually changed.
+Because a declared set can be wrong where a read cannot — a task may write a file it never declared — the check is necessary and not sufficient, and the serialisation rule is unchanged. When two tasks in the same wave must write the same file — a barrel of exports, a router registration, a schema migration — the intersection is mandatory and parallel execution would produce a lost write or a conflict. Serialise them: keep one task in the wave and move the colliding task to the next wave. `/build` closes the gap at the other end: `bla-check tasks --wave <n> --since <snapshot-id>` compares the union of the wave's declared `writes` against the paths that actually changed, and a task that finds it needs one more path asks for it before writing it.
 
 ### 6. Post-Spec Completion
 
@@ -255,6 +255,8 @@ After all 3 spec artifacts are approved (requirements.md, design.md, tasks.md) a
 
 ### Verdict: APPROVED | APPROVED WITH NOTES | NEEDS REVISION
 
+**Review round**: 1 of 2
+
 ### Coherence Matrix
 | Requirement | Design Doc Section | Status | Note |
 |---|---|---|---|
@@ -280,6 +282,8 @@ The **"Action Items for Build Agent"** section is the KEY deliverable — it bec
 - If verdict is **APPROVED**: Proceed to `/build`. The build agent reads `coherence-review.md` alongside `tasks.md`.
 - If verdict is **APPROVED WITH NOTES**: Proceed to `/build`. The "Action Items for Build Agent" section is mandatory reading for the build agent.
 - If verdict is **NEEDS REVISION**: Go back and fix the spec artifacts. Do NOT proceed to `/build` until re-reviewed.
+
+**Two rounds at most.** The first review is round 1 and the re-review after the fixes is round 2; the report states its round. There is no round 3 on your own initiative. Round 2 checks the fixed findings and what the fixes changed, not the whole spec again. If a `[BLOCKING]` finding is still open after it, stop and present the open findings to the user, who decides: change the spec another way, change the Design Document, or accept the risk with a row in the accepted-risk table (`AGENTS.md` → Operating Behavior 3). A decision to change something includes one more review, of that change only. A `[WARNING]` still open becomes an Action Item for the build agent. An APPROVED verdict, with or without notes, closes the review, and only a change the user makes to the spec reopens it.
 
 **How the build agent uses this**:
 When `/build` starts on a spec, it checks for `.bla/specs/<slice-name>/coherence-review.md`. If present, the "Action Items for Build Agent" section is treated as binding constraints — equivalent to additional requirements that override or clarify what's in the spec. If an action item conflicts with tasks.md, the action item wins.

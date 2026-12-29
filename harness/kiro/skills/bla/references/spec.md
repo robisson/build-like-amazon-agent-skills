@@ -87,7 +87,7 @@ Before creating a spec, detect the project state and classify the requested chan
    - Validate this spec against the existing Design Document
    - Check for contradictions, scope creep, architectural misalignment, dependency-management drift, feature-flag lifecycle drift, and operational-excellence drift
    - Produce `coherence-review.md` with Action Items for Build Agent
-   - 🚦 **GATE**: If NEEDS REVISION, go back and fix. If APPROVED, spec is ready for `/build`.
+   - 🚦 **GATE**: If NEEDS REVISION, go back and fix, then re-review once. Two rounds at most: a `[BLOCKING]` finding still open after round 2 goes to the user (`skills/spec-driven-implementation/SKILL.md` → Step 7). If APPROVED, spec is ready for `/build`.
 
 ## Output
 

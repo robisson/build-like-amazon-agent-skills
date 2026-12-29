@@ -49,7 +49,7 @@ The resume rule is **not** defined here. See `.claude/commands/build.md` → "Re
 - `Depends on: Task X.Y` — Explicit dependency (must complete before this task starts)
 - `Blocks: Task X.Y` — This task blocks another (forward reference)
 - `Wave: N` — Parallel execution group (all tasks in same wave can run concurrently)
-- `Writes: path, path` — The files this task writes. Two tasks may share a wave only when their `Writes` sets do **not** intersect; a path ending in `/` is a directory and collides with everything beneath it. A task that changes no file in the repository carries no `Writes` annotation — there is then nothing for the wave check to compare on its behalf.
+- `Writes: path, path` — The files this task writes. Two tasks may share a wave only when their `Writes` sets do **not** intersect; a path ending in `/` is a directory and collides with everything beneath it. A task that changes no file in the repository carries no `Writes` annotation — there is then nothing for the wave check to compare on its behalf. When `/build` grants a task one more path, it is added here and in the graph before the task writes it.
 
 ---
 
@@ -391,6 +391,15 @@ _Writes: config/feature-flags.json, src/api/flag-gate.ts_
   "one_way_doors": ["1.2"]
 }
 ```
+
+---
+
+## Carried Findings
+
+> Filled by `/build` at each wave close with what the sub-agents noticed outside their tasks. The destinations are defined in `.claude/commands/build.md`. Leave the table empty when the spec is written.
+
+| From | Finding (`file:line — what is wrong`) | Destination |
+|------|----------------------------------------|-------------|
 
 ---
 

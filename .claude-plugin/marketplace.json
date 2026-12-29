@@ -11,7 +11,7 @@
       "name": "build-like-amazon",
       "source": "./",
       "description": "Production-grade engineering skills for AI coding agents, built on Amazon's Working Backwards methodology and operational excellence culture.",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "category": "development",
       "homepage": "https://github.com/robisson/build-like-amazon-agent-skills"
     }

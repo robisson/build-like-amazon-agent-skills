@@ -18,7 +18,10 @@ import datetime
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 
 FALHA = "FALHA"
 AVISO = "AVISO"
@@ -183,7 +186,137 @@ def writes_collide(left, right):
     return False
 
 
-def cmd_tasks(spec_dir, wave=None):
+def git(cwd, *args, **options):
+    """Run git in <cwd> and return its stdout, or None when it fails or is absent.
+
+    `env` and `feed` (bytes for stdin) are optional; `explain` passes git's own error
+    on to stderr when it fails.
+    """
+    try:
+        done = subprocess.run(
+            ["git", "-C", cwd] + list(args), env=options.get("env"),
+            input=options.get("feed"),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError:
+        return None
+    if done.returncode != 0:
+        if options.get("explain"):
+            sys.stderr.write(done.stderr.decode("utf-8", "replace"))
+        return None
+    return done.stdout.decode("utf-8", "surrogateescape")
+
+
+def git_top(path):
+    """The root of the git working tree that holds <path>, or None outside one."""
+    top = git(path, "rev-parse", "--show-toplevel")
+    return top.rstrip("\n") if top else None
+
+
+def worktree_tree(top):
+    """Write the working tree at <top> as a git tree object and return its id.
+
+    `git diff <ref>` cannot say what one wave changed: it never lists a file git does
+    not track yet, which is every new file, and it blames this wave for the
+    uncommitted work of the waves before it. A tree of the whole working tree has
+    neither blind spot. It is staged through a throwaway index, so the repository's
+    own index is left alone; ignored files stay out, as in any `git add`.
+    """
+    scratch = tempfile.mkdtemp(prefix="bla-check-")
+    try:
+        index = os.path.join(scratch, "index")
+        current = git(top, "rev-parse", "--git-path", "index")
+        if current:
+            current = os.path.join(top, current.rstrip("\n"))
+            if os.path.isfile(current):
+                # copy2 keeps the mtime: git compares it with each file's to decide
+                # which entries it must re-read.
+                shutil.copy2(current, index)
+        env = dict(os.environ, GIT_INDEX_FILE=index)
+        if git(top, "add", "-A", env=env, explain=True) is None:
+            return None
+        tree = git(top, "write-tree", env=env, explain=True)
+        return tree.strip() if tree else None
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+
+
+def project_root(spec_dir, top):
+    """The directory `writes` paths are relative to: the one that holds `.bla/`.
+
+    It is not always the git root — a project may be one folder of a larger
+    repository. A spec kept outside `.bla/` falls back to the git root.
+    """
+    current = os.path.realpath(spec_dir)
+    while os.path.dirname(current) != current:
+        if os.path.basename(current) == ".bla":
+            return os.path.dirname(current)
+        current = os.path.dirname(current)
+    return os.path.realpath(top)
+
+
+def newly_ignored(top, paths):
+    """The <paths> that left the snapshot only because git ignores them now.
+
+    A task that adds `dist/` to .gitignore takes every file under it out of the tree
+    without touching one of them.
+    """
+    present = [p for p in paths if os.path.lexists(os.path.join(top, p))]
+    if not present:
+        return set()
+    feed = "\0".join(present).encode("utf-8", "surrogateescape")
+    listed = git(top, "check-ignore", "-z", "--stdin", feed=feed)
+    return set((listed or "").split("\0"))
+
+
+def unclaimed_paths(spec_dir, since, claims):
+    """Return (paths, problem): what changed since <since> that no claim covers.
+
+    `problem` is None, "no-git" or "bad-ref", and `paths` is empty unless it is None.
+    `tasks.md` and `.reports/` are written by the wave protocol itself, so no task
+    declares them and they are never reported.
+    """
+    top = git_top(spec_dir)
+    if top is None:
+        return [], "no-git"
+    start = git(top, "rev-parse", "--verify", "--quiet", "%s^{tree}" % since)
+    if start is None:
+        return [], "bad-ref"
+    now = worktree_tree(top)
+    changed = now and git(
+        top, "diff-tree", "-r", "-z", "--name-only", "--no-renames", start.strip(), now)
+    if changed is None:
+        return [], "no-git"
+    root = project_root(spec_dir, top)
+    spec = os.path.relpath(os.path.realpath(spec_dir), root).replace(os.sep, "/")
+    covered = list(claims) + [spec + "/tasks.md", spec + "/.reports/"]
+    paths = []
+    names = [item for item in changed.split("\0") if item]
+    ignored = newly_ignored(top, names)
+    for item in names:
+        if item in ignored:
+            continue
+        full = os.path.join(os.path.realpath(top), item)
+        relative = os.path.relpath(full, root).replace(os.sep, "/")
+        if not [claim for claim in covered if writes_collide(claim, relative)]:
+            paths.append(relative)
+    return sorted(paths), None
+
+
+def cmd_snapshot(root):
+    """Print the id of the working tree as it stands, for a later `tasks --since`."""
+    top = git_top(root)
+    if top is None:
+        sys.stderr.write("bla-check: %s is not a git working tree, nothing to snapshot\n" % root)
+        return 2
+    tree = worktree_tree(top)
+    if tree is None:
+        sys.stderr.write("bla-check: git could not record the working tree at %s\n" % top)
+        return 2
+    print(tree)
+    return 0
+
+
+def cmd_tasks(spec_dir, wave=None, since=None):
     """Check `<spec-dir>/tasks.md`: markers, blocked reasons, and the task graph.
 
     `wave` narrows every task-scoped rule to the tasks the graph places in that
@@ -334,6 +467,11 @@ def cmd_tasks(spec_dir, wave=None):
         if wave is not None:
             message += "; --wave %s could not be applied, so the whole file was checked" % wave
         findings.append(finding(AVISO, "task-graph-absent", path, None, message))
+        if since is not None:
+            findings.append(finding(
+                AVISO, "wave-paths-unchecked", path, None,
+                "without the graph no task declares `writes`, so the changed paths "
+                "were not compared"))
         return findings
 
     def line_of(task_id):
@@ -442,6 +580,37 @@ def cmd_tasks(spec_dir, wave=None):
                             FALHA, "wave-writes-intersection", path, graph_line,
                             "wave %s: task %s and task %s both write %s%s"
                             % (wave_key, first, second, shared, detail)))
+
+    # (j) wave-path-unclaimed — a path that changed since the wave started and that no
+    #     task in scope declares. (f) compares what the tasks promised; this one
+    #     compares the promise with the disk, and catches the file a task found it had
+    #     to touch and never recorded.
+    if since is not None and (members is None or members):
+        where = "the spec" if scope is None else "wave %s" % scope
+        if not someone_declares:
+            findings.append(finding(
+                AVISO, "wave-paths-unchecked", path, graph_line,
+                "no task declares `writes`, so the changed paths were not compared"))
+            return findings
+        claims = []
+        for task_id in json_ids:
+            if in_scope(task_id):
+                claims += declared_writes(graph.get(task_id) or {}) or []
+        paths, problem = unclaimed_paths(spec_dir, since, claims)
+        if problem == "no-git":
+            findings.append(finding(
+                AVISO, "wave-paths-unchecked", path, graph_line,
+                "git could not read a working tree at %s, so the changed paths were "
+                "not compared" % spec_dir))
+        elif problem == "bad-ref":
+            findings.append(finding(
+                FALHA, "wave-ref-unresolved", path, graph_line,
+                "--since %s names no snapshot or commit in this repository" % since))
+        for changed in paths:
+            findings.append(finding(
+                FALHA, "wave-path-unclaimed", path, graph_line,
+                "%s changed since %s and no task in %s declares it in `writes`"
+                % (changed, since[:12], where)))
     return findings
 
 
@@ -711,6 +880,15 @@ def main(argv=None):
             "  A spec where no task declares\n"
             "  `writes` is skipped in silence; a wave that mixes declared and undeclared\n"
             "  tasks gets an AVISO, because there the comparison is only partial.\n"
+            "  `tasks --since <id>` also compares the disk with the declarations: every path\n"
+            "  changed since <id> must be in the `writes` of a task in scope, or it is\n"
+            "  reported as wave-path-unclaimed. Take <id> from `snapshot` before the wave\n"
+            "  is dispatched; a commit works too, but it also counts the uncommitted work\n"
+            "  of earlier waves. New files count, ignored files do not, and the spec's own\n"
+            "  tasks.md and .reports/ are never reported. Outside git it is an AVISO.\n"
+            "  A change inside a submodule shows only once it is committed there.\n"
+            "  `snapshot` stores every file that is not ignored in the local .git, untracked\n"
+            "  ones included; it changes no branch, index or file, and git gc removes it.\n"
             "  Completion evidence is checked only when <spec-dir>/.reports/ exists:\n"
             "  every done task then needs .reports/<task-id>.md opening with the line\n"
             "  `**Agent:** <task-id>`. A spec that never opted in is left alone.\n"
@@ -747,6 +925,17 @@ def main(argv=None):
         help=("narrow every task-scoped rule to the tasks the graph places in wave "
               "<n>; omit it at the spec close, where the whole file must be green"))
 
+    p_tasks.add_argument(
+        "--since", metavar="<id>", default=None,
+        help=("also report every path changed since <id>, a `snapshot` id or a commit, "
+              "that no task in scope declares in `writes`"))
+
+    p_snapshot = sub.add_parser(
+        "snapshot",
+        help=("print an id for the working tree as it stands, new files included, to "
+              "pass to `tasks --since` when the wave closes"))
+    p_snapshot.add_argument("root", metavar="<dir>", nargs="?", default=".")
+
     p_links = sub.add_parser(
         "links", help="check that relative markdown links under <dir> resolve")
     p_links.add_argument("root", metavar="<dir>", nargs="?", default=".")
@@ -768,7 +957,9 @@ def main(argv=None):
 
     args = parser.parse_args(argv)
     if args.command == "tasks":
-        return report(cmd_tasks(args.spec_dir, args.wave), args.json)
+        return report(cmd_tasks(args.spec_dir, args.wave, args.since), args.json)
+    if args.command == "snapshot":
+        return cmd_snapshot(args.root)
     if args.command == "links":
         return report(cmd_links(args.root), args.json)
     if args.command == "metrics":

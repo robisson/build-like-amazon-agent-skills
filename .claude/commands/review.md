@@ -18,7 +18,7 @@ Review code against these dimensions:
 - **Correctness**: Does it do what it claims? Edge cases handled?
 - **Simplicity**: Is there a simpler way? Remove unnecessary abstractions.
 - **Naming**: Are names precise and self-documenting?
-- **Testing**: Are tests sufficient, meaningful, and maintainable?
+- **Testing**: Are tests sufficient, meaningful, and maintainable? Was an existing test weakened to pass?
 - **Security**: Input validation, authz checks, secret handling?
 - **Performance**: Obvious inefficiencies? Unbounded operations?
 - **Operational readiness**: Logging, metrics, error handling, retries?

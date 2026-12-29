@@ -33,6 +33,36 @@ a plausible shape, which is worse than no date.
      definition). Both rules are enabled in .markdownlint-cli2.jsonc. Do not "fix" these headings back into
      brackets: the brackets buy nothing here, because no heading links anywhere. -->
 
+## 0.7.0 — 2026-12-29
+
+Changes to how `/spec`, `/build` and `/review` run, taken from one long build that used this library. Specs
+already written keep working: nothing in `.bla/` has to change.
+
+**Copy `tools/bla-check` again.** `/build` now calls `snapshot` and `tasks --since`, which an older copy does
+not have.
+
+- **Reviews stop after two rounds.** The coherence review of a spec and the post-implementation review of
+  `/build` are one review and one re-review of the fixes. A blocking finding still open after that goes to
+  you: `/build` reports `FAILED` and stops, where it used to have no limit. An approved review is closed.
+- **A task asks before it writes a file it did not declare.** The orchestrator grants the path and records it
+  in `Writes` and in the graph, makes the task wait for the other task that owns the path, or refuses. The fix
+  tasks a review creates now carry an ID, `Writes`, a wave and a graph entry too, so the same checks cover them.
+- **`bla-check` finds the files nobody declared.** `bla-check snapshot` prints an id before a wave is
+  dispatched, and `bla-check tasks <spec> --wave <n> --since <id>` reports every path changed since then that
+  no task in the wave declares, as `FALHA [wave-path-unclaimed]`. The `git diff --name-only` it replaces never
+  listed new files, and blamed a wave for what earlier waves left uncommitted.
+- **Findings outside a task are not lost.** Each sub-agent report ends with what it noticed and did not touch.
+  `/build` keeps those findings in a `Carried Findings` table in `tasks.md`, and each one becomes a task, a
+  "not doing" with its reason, or a decision for you: listed in the end-of-build summary, or, when it is
+  blocking, the build stops and asks.
+- **An existing test may not be weakened to pass.** `skills/test-driven-development/SKILL.md` →
+  *Changing an Existing Test* says when an assertion or a snapshot may change, and asks that a guard on
+  security or data be broken once to see its test fail. `/build` and `/review` treat a weakened test as
+  blocking. The advice to delete a flaky test is gone: make it deterministic, or quarantine it with an owner
+  and an expiry date.
+- **Generated files in conflict are regenerated, not merged by hand**, and regenerating a lockfile must not
+  upgrade a version neither task asked for.
+
 ## 0.6.0 — 2026-10-05
 
 Claude Code installs the plugin from a marketplace. The repository is now its own marketplace

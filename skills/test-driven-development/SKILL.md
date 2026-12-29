@@ -195,7 +195,19 @@ Canary rules:
 - Cover critical customer journeys (top 3-5 paths)
 - Run in every region independently
 
-### 7. Test Quality Checklist
+### 7. Changing an Existing Test
+
+A test that turns red after a change is reporting something. Asking less of it removes the report and keeps the problem, so a red test is fixed in the code unless the behaviour it pins changed on purpose.
+
+- **An assertion changes only with the behaviour.** Name the approved requirement or decision that changed it in the commit or the task report. With nothing to name, the code is wrong, not the test.
+- **All of these weaken a test:** a loosened or removed assertion, a deleted or skipped case, a wider tolerance or a longer timeout, a retry, a mock in place of the thing under test, a regenerated snapshot.
+- **Setup may change freely** — a renamed import, a new constructor argument — while the test still fails when the behaviour breaks.
+- **Snapshots and golden files are assertions.** Regenerate them in a commit of their own, and account for every changed line with the intended change.
+- **A lost trigger is replaced, not dropped.** When an upgrade fixes the crash a test relied on, inject the failure another way, through a test-only seam if needed. Your handling of that failure still needs its test.
+- **A flaky test is made deterministic.** Control the clock, the seed, the order or the network. If that cannot be done now, quarantine the test, outside the blocking suite, with an owner and an expiry date. Never retry it until it is green. Delete it only when the behaviour is gone or another test, which you name, covers it.
+- **A guard on security or data is proven once.** When you add or change a test for authorization, tenant isolation, input validation or data integrity, break the protection in a scratch copy of the code, never in a tree other work shares, and watch the test fail. A guard that never failed has not been shown to guard anything.
+
+### 8. Test Quality Checklist
 
 For every PR, verify tests meet the bar:
 
@@ -208,6 +220,7 @@ For every PR, verify tests meet the bar:
 - [ ] Mocks verify interactions, not implementation details
 - [ ] Boundary conditions tested (empty, null, max, overflow)
 - [ ] Error paths tested (exceptions, timeouts, invalid input)
+- [ ] No existing test was weakened, except as *Changing an Existing Test* allows
 
 ## Mechanisms Over Good Intentions
 
@@ -226,6 +239,7 @@ For every PR, verify tests meet the bar:
 | "I'll add tests after the implementation is stable" | Code without tests is never stable. It's unknown. You'll ship bugs, then write tests around the bugs, cementing them as "expected behavior." | Write the test first. Always. The test defines what "stable" means. |
 | "This code is too simple to test" | Simple code becomes complex code. When it does, you'll be afraid to change it. Getters today become business logic tomorrow. | Test the behavior, not the complexity. Simple tests for simple code are fast to write and valuable as documentation. |
 | "Mocking makes tests brittle" | Over-mocking makes tests brittle. Strategic mocking at boundaries enables fast, deterministic tests. | Mock at architectural boundaries (database, network, clock). Don't mock internal collaborators—test them together. |
+| "The test was outdated, so I updated the assertion" | Outdated means the behaviour changed on purpose, and then something says so. Otherwise the test just caught a regression and you silenced it. | Name the requirement or decision that changed the behaviour. If there is none, fix the code. |
 | "100% coverage is our goal" | Coverage measures lines executed, not correctness. 100% coverage with no assertions is useless. Quality over quantity. | Target meaningful coverage: 80% overall, 95% for critical paths. Focus on branch coverage and mutation testing for quality. |
 | "End-to-end tests give more confidence" | E2E tests are slow, flaky, and expensive. A failing E2E test tells you something broke but not what. They create false confidence. | Invest in the pyramid. Strong unit tests + focused integration tests give better fault isolation than E2E suites. |
 
@@ -235,6 +249,7 @@ For every PR, verify tests meet the bar:
 - Test suite takes more than 10 minutes to run locally
 - Tests break when implementation details change (over-mocking)
 - Flaky tests are "retried until green" instead of fixed
+- A dependency upgrade that edits assertions or snapshots, with no word on what behaviour changed
 - Test names are `test1`, `test2`, `testHelper` (meaningless)
 - Tests have complex setup shared across unrelated tests
 - Coverage is high but bugs still escape to production (assertion-free tests)
@@ -263,4 +278,4 @@ After implementing with TDD, verify:
 4. **DAMP over DRY in tests.** Readability and independence matter more than avoiding duplication. Each test is a specification—it should be self-contained.
 5. **Test behavior, not implementation.** Tests should survive refactoring. If renaming a private method breaks tests, you're testing the wrong thing.
 6. **Canaries never sleep.** Production testing is not optional. If you can't verify your service works right now, you don't know if it works right now.
-7. **Fix flaky tests immediately.** A flaky test is worse than no test—it trains the team to ignore failures. Delete it or fix it. Today.
+7. **Fix flaky tests immediately.** A flaky test trains the team to ignore failures. Make it deterministic today, or quarantine it with an owner and an expiry date. Deleting it only hides the behaviour it was watching.
