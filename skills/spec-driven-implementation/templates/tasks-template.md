@@ -405,6 +405,8 @@ _Writes: config/feature-flags.json, src/api/flag-gate.ts_
 
 ## Completion Checklist
 
+> Ticked after `/build`, as the slice is reviewed and shipped. `/build` closes on the tasks above and does not wait for this list.
+
 - [ ] All tasks marked done
 - [ ] All green-build gates pass
 - [ ] All PBT properties verified by `implementation-verifier`

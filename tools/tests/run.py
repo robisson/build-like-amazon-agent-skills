@@ -19,6 +19,9 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "fixtures")
 CLI = os.path.join(os.path.dirname(HERE), "bla-check")
+TEMPLATE = os.path.join(
+    os.path.dirname(os.path.dirname(HERE)), "skills", "spec-driven-implementation",
+    "templates", "tasks-template.md")
 
 # name, argv after the CLI, expected exit code, substrings that must appear,
 # substrings that must NOT appear, reason to skip (None when active)
@@ -70,6 +73,14 @@ CASES = [
      ["tasks", os.path.join(FIXTURES, "wave-dep-intra")], 1,
      ["FALHA [wave-dep-intra]", "task 1.2 depends on task 1.1"],
      ["FALHA [wave-writes-intersection]"], None),
+    ("tasks-letter-suffix",
+     ["tasks", os.path.join(FIXTURES, "tasks-letter-suffix")], 1,
+     ["FALHA [task-dep-blocked]", "task 2.1 is done while its dependency task 1.1b"],
+     ["FALHA [task-graph-orphan]"], None),
+    ("tasks-completion-checklist",
+     ["tasks", os.path.join(FIXTURES, "tasks-completion-checklist")], 1,
+     ["Fix without a task id", "Appended inside the checklist", "Step of an appended task"],
+     ["deployed and validated", "Feature flag removed"], None),
     # `metrics` — the six flow-metric events of docs/flow-metrics.md. One case per rule,
     # plus the two cases that pin the opt-in contract: an absent file and an incomplete
     # pair are both AVISO and exit 0, because measurement must never block a phase.
@@ -254,6 +265,20 @@ def wave_path_cases():
         yield "snapshot-outside-git", verdict(run(["snapshot", root]), 2, ["not a git"])
 
 
+def finished_template_case():
+    """A spec that follows the shipped template and finished every task must be green."""
+    with open(TEMPLATE, encoding="utf-8") as handle:
+        tasks, heading, checklist = handle.read().partition("## Completion Checklist")
+    with tempfile.TemporaryDirectory() as root:
+        with open(os.path.join(root, "tasks.md"), "w", encoding="utf-8") as handle:
+            handle.write(tasks.replace("- [ ]", "- [x]") + heading + checklist)
+        code, output = run(["tasks", root])
+    problems = [] if heading and "- [ ]" in checklist else ["the template has no open checklist"]
+    if code != 0 or "FALHA" in output:
+        problems.append("exit %d, output: %r" % (code, output))
+    return "tasks-finished-template", problems
+
+
 def main():
     passed = 0
     failed = 0
@@ -322,7 +347,7 @@ def main():
         passed += 1
         print("ok json-contract")
 
-    for name, problems in wave_path_cases():
+    for name, problems in list(wave_path_cases()) + [finished_template_case()]:
         if problems:
             failed += 1
             print("FAIL %s: %s" % (name, "; ".join(problems)))

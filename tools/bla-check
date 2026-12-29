@@ -43,8 +43,10 @@ METRIC_REQUIRED_FIELDS = ("event", "ts", "phase")
 
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 CHECKBOX_RE = re.compile(r"^\s*[-*+]\s+\[([ xX!\-])\]\s*(.*)$")
-TASK_NAMED_RE = re.compile(r"^\**Task\s+([0-9]+(?:\.[0-9]+)*)")
-TASK_HEADING_RE = re.compile(r"^(#{1,6})\s+Task\s+([0-9]+(?:\.[0-9]+)*)")
+# A task split during a build keeps its number and gains a letter: 1.1, then 1.1b.
+TASK_NAMED_RE = re.compile(r"^\**Task\s+([0-9]+(?:\.[0-9]+)*[a-z]?)")
+TASK_HEADING_RE = re.compile(r"^(#{1,6})\s+Task\s+([0-9]+(?:\.[0-9]+)*[a-z]?)")
+CHECKLIST_HEADING_RE = re.compile(r"^(#{1,6})\s+Completion Checklist\s*$")
 HEADING_RE = re.compile(r"^(#{1,6})\s")
 CODE_SPAN_RE = re.compile(r"`+[^`]*`+")
 LINK_RE = re.compile(r"\]\(\s*(<[^>]*>|[^()\s]+)")
@@ -344,6 +346,7 @@ def cmd_tasks(spec_dir, wave=None, since=None):
     section_line = {}     # task id -> lineno of the heading
     open_section = None
     open_level = 0
+    checklist_level = 0   # heading level of the Completion Checklist while inside it
     # (owning task id or None, finding) — held back until the wave scope is known.
     marker_findings = []
 
@@ -354,11 +357,18 @@ def cmd_tasks(spec_dir, wave=None, since=None):
             open_level = len(heading.group(1))
             section_markers.setdefault(open_section, [])
             section_line.setdefault(open_section, lineno)
+            checklist_level = 0
             continue
         generic = HEADING_RE.match(text)
         if generic and len(generic.group(1)) <= open_level:
             open_section = None
             open_level = 0
+
+        checklist = CHECKLIST_HEADING_RE.match(text)
+        if checklist:
+            checklist_level = len(checklist.group(1))
+        elif generic and len(generic.group(1)) <= checklist_level:
+            checklist_level = 0
 
         checkbox = CHECKBOX_RE.match(text)
         if not checkbox:
@@ -366,6 +376,11 @@ def cmd_tasks(spec_dir, wave=None, since=None):
         marker, remainder = checkbox.group(1), checkbox.group(2)
         named = TASK_NAMED_RE.match(remainder)
         owner = named.group(1) if named else open_section
+        # The Completion Checklist is ticked after the build — reviewed, deployed, flag
+        # removed — so its open boxes are not open tasks at the spec close. A box that
+        # names a task is one, wherever it was appended.
+        if checklist_level and not named:
+            continue
 
         # (a) task-marker-open — an unfinished marker survived into the report.
         if marker in (" ", "-"):
@@ -424,7 +439,7 @@ def cmd_tasks(spec_dir, wave=None, since=None):
 
         Unscoped, everything applies. Scoped, a checkbox that belongs to no task in
         the wave is out of scope — including one that belongs to no task at all,
-        such as the template's Completion Checklist. That is the point of the
+        such as a fix written with no task id. That is the point of the
         scope, and it is why the unscoped run is the one that must be green at the
         spec close.
         """
@@ -872,7 +887,10 @@ def main(argv=None):
             "  narrows to the tasks the graph places in wave <n>, because a task in a\n"
             "  later wave is legitimately still `[ ]` at that point. A checkbox that\n"
             "  belongs to no task in the wave is out of scope under --wave. Omit the\n"
-            "  flag at the spec close, where the whole file must be green.\n"
+            "  flag at the spec close, where the whole file must be green. The section headed\n"
+            "  `Completion Checklist` is not checked, because it is ticked after the build,\n"
+            "  except for a task named inside it.\n"
+            "  A task id is numbers joined by dots, with an optional lower-case letter (1.1b).\n"
             "  `tasks` compares the `writes` sets of the tasks in one wave: the pairwise\n"
             "  intersection must be empty, and a path ending in `/` is a directory that\n"
             "  collides with everything beneath it. A dependency edge inside one wave is\n"

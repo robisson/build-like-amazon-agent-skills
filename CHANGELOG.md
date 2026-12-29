@@ -33,6 +33,19 @@ a plausible shape, which is worse than no date.
      definition). Both rules are enabled in .markdownlint-cli2.jsonc. Do not "fix" these headings back into
      brackets: the brackets buy nothing here, because no heading links anywhere. -->
 
+## 0.7.1 — 2026-12-29
+
+Two fixes in `tools/bla-check`; copy it again if you keep a copy in your project.
+
+- **A finished spec passes.** `bla-check tasks` reported the open boxes of the template's *Completion Checklist*
+  ("deployed and validated in production", "feature flag removed") as open tasks, so a spec that followed the
+  template failed its final check with every task done. The list is ticked after `/build`, and it is no longer
+  checked. A task named inside it still is.
+- **Task ids may end in a letter.** `Task 1.1b`, the usual name for a task split during a build, was read as
+  `1.1`: it was reported as missing from the document, and its state was mixed with the state of `1.1`. A spec with
+  such ids can now show a `FALHA` that was hidden before, for example a `1.1b` done while a task it depends on is
+  blocked.
+
 ## 0.7.0 — 2026-12-29
 
 Changes to how `/spec`, `/build` and `/review` run, taken from one long build that used this library. Specs
