@@ -627,6 +627,35 @@ jobs:
 
           [ "$f" -eq 0 ] || exit 1
 
+      - name: opencode-config
+        # `.opencode/opencode.jsonc` holds no command or persona text: each entry points at the canonical file
+        # through a file reference. OpenCode turns a reference to a missing file into an EMPTY prompt and
+        # reports nothing, so a renamed persona would become a reviewer with no instructions, and a new
+        # command would simply not exist there. Both directions are checked for that reason. The persona
+        # `description` is the one text the file repeats, because OpenCode chooses a subagent by it.
+        run: |
+          f=0
+          cfg=.opencode/opencode.jsonc
+          [ -f "$cfg" ] || { echo "FALHA [opencode-config] $cfg does not exist"; exit 1; }
+
+          for file in .claude/commands/*.md agents/*.md; do
+            grep -qF "{file:../$file}" "$cfg" \
+              || { echo "FALHA [opencode-config] $cfg has no entry that reads $file"; f=1; }
+          done
+
+          for ref in $(grep -oE '\{file:[^}]+\}' "$cfg" | sed 's/^{file://; s/}$//' | sort -u); do
+            [ -f ".opencode/$ref" ] \
+              || { echo "FALHA [opencode-config] $cfg reads $ref, which does not exist; OpenCode loads it as an empty prompt"; f=1; }
+          done
+
+          for file in agents/*.md; do
+            d=$(awk 'NR>1 && /^---$/{exit} /^description:/{sub(/^description:[[:space:]]*/,""); print; exit}' "$file")
+            grep -qF "\"description\": \"$d\"" "$cfg" \
+              || { echo "FALHA [opencode-config] $cfg does not repeat the description of $file"; f=1; }
+          done
+
+          [ "$f" -eq 0 ] || exit 1
+
       - name: kiro-install
         # THE README'S KIRO INSTALL, EXECUTED. Every other step reads README.md; this one runs it. The one
         # `bash` fence inside the "Kiro IDE & CLI" block is EXTRACTED from README.md on every run and is

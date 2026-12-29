@@ -202,6 +202,7 @@ Checkpoints define what "done" means for each phase. They can be:
    - [ ] `npx -y markdownlint-cli2@0.18.1 "**/*.md"` reports `Summary: 0 error(s)`
    - [ ] If the project I am changing keeps a flow-metric series, `python3 tools/bla-check metrics <path-to-jsonl>` is clean (no `FALHA` line). This repository ships no series of its own, so here it applies only to the fixtures under `tools/tests/fixtures/metrics-*/` — which `python3 tools/tests/run.py` already covers
    - [ ] If I edited `.claude/commands/<name>.md`, I copied the same change into `.gemini/commands/<name>.md` and `harness/kiro/skills/bla/references/<name>.md`
+   - [ ] If I added, renamed or removed a command or a persona, I updated its entry in `.opencode/opencode.jsonc`
    - [ ] `CHANGELOG.md` updated **only if** this change affects users
    - [ ] Counts stated in README match what is on disk
    - [ ] No cross-reference points at a non-existent path, heading or field
@@ -216,10 +217,10 @@ The three commands in that checklist are not honour-system: `.github/workflows/c
 every pull request, together with the README counts, the skill and agent frontmatter shape, the skill spec
 conformance check (`name` equal to the skill's folder name and spec-legal, `description` present and within
 1024 characters — in `skills/` and in `harness/kiro/skills/` alike), the severity and verdict label integrity,
-every repository path cited in prose, the harness command parity, the README's Kiro install executed in a
-temporary directory, the agreement between `VERSION`, `.claude-plugin/plugin.json` and `CHANGELOG.md`, and a
-secret scan. Each failure prints one `FALHA [rule-name]` line naming the rule that broke. Run them locally
-first — the server tells you the same thing, only slower. What CI cannot check for you is the rest of the
+every repository path cited in prose, the harness command parity, the OpenCode entries in
+`.opencode/opencode.jsonc`, the README's Kiro install executed in a temporary directory, the agreement
+between `VERSION`, `.claude-plugin/plugin.json` and `CHANGELOG.md`, and a secret scan. Each failure prints one
+`FALHA [rule-name]` line naming the rule that broke. Run them locally first — the server tells you the same thing, only slower. What CI cannot check for you is the rest of the
 list: a cited *heading* or frontmatter *field* that no longer exists is invisible to it, which is why that
 item stays on you.
 
@@ -232,6 +233,10 @@ then copy the change into both mirrors in the same commit. If you forget, `parit
 `FALHA [parity-body]` naming the file that drifted and printing the `diff`, so the failure tells you exactly
 what to copy. There is no generator: the mirrors are hand-synced on purpose, because this library is
 distributed by copying one harness directory and a pointer would not resolve at the bases that produces.
+
+**OpenCode has no mirror.** `.opencode/` configures OpenCode for work on this repository and is never copied into
+another project, so `.opencode/opencode.jsonc` reads each command and persona from its canonical file. A new,
+renamed or removed command or persona needs its entry there in the same commit; `opencode-config` fails otherwise.
 
 **The changelog is the one checklist item that is usually a no-op.** A normal pull request does not write
 `CHANGELOG.md`; only a change that affects users does — a new or removed command, a changed gate, a renamed

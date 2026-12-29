@@ -1,0 +1,164 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // The library is the source. Skills load from skills/, and each command and persona below is read from
+  // its own file, so OpenCode has no mirror to keep in sync. A file reference whose target is missing
+  // becomes an empty prompt with no error; the opencode-config step of .github/workflows/check.yml fails
+  // the build on that, and on a command or persona with no entry here.
+  "skills": ["./skills"],
+
+  // AGENTS.md loads on its own. CLAUDE.md does not when AGENTS.md sits beside it, so it is named here.
+  "instructions": ["CLAUDE.md", ".opencode/bla.md"],
+
+  "commands": {
+    "onboard": {
+      "description": "Reverse-engineer an existing project into design artifacts the agent can anchor on",
+      "template": "{file:../.claude/commands/onboard.md}",
+    },
+    "wb": {
+      "description": "Full Working Backwards cycle, from customer problem to PR/FAQ (5 gated stages)",
+      "template": "{file:../.claude/commands/wb.md}",
+    },
+    "listen": {
+      "description": "Working Backwards stage 1: who is the customer?",
+      "template": "{file:../.claude/commands/listen.md}",
+    },
+    "define": {
+      "description": "Working Backwards stage 2: what is the problem?",
+      "template": "{file:../.claude/commands/define.md}",
+    },
+    "invent": {
+      "description": "Working Backwards stage 3: what is the solution?",
+      "template": "{file:../.claude/commands/invent.md}",
+    },
+    "refine": {
+      "description": "Working Backwards stage 4: write the PR/FAQ",
+      "template": "{file:../.claude/commands/refine.md}",
+    },
+    "test-idea": {
+      "description": "Working Backwards stage 5: how will we measure success?",
+      "template": "{file:../.claude/commands/test-idea.md}",
+    },
+    "design": {
+      "description": "Full design flow: Design Doc, API contract, threat model, review, specs",
+      "template": "{file:../.claude/commands/design.md}",
+    },
+    "spec": {
+      "description": "Create one new implementation spec when the design already exists",
+      "template": "{file:../.claude/commands/spec.md}",
+    },
+    "build": {
+      "description": "Execute every spec wave by wave, in parallel and autonomously",
+      "template": "{file:../.claude/commands/build.md}",
+    },
+    "review": {
+      "description": "Code review with bar raiser mentality",
+      "template": "{file:../.claude/commands/review.md}",
+    },
+    "deploy": {
+      "description": "Progressive deployment with automatic rollback",
+      "template": "{file:../.claude/commands/deploy.md}",
+    },
+    "operate": {
+      "description": "Operational readiness and runbook generation",
+      "template": "{file:../.claude/commands/operate.md}",
+    },
+    "learn": {
+      "description": "Correction of Errors: blameless post-incident analysis",
+      "template": "{file:../.claude/commands/learn.md}",
+    },
+  },
+
+  // The edit rules enforce the "Writes (exactly one file)" contract each persona declares. The last
+  // matching rule wins, so the deny comes first.
+  "agents": {
+    "code-review-bar-raiser": {
+      "description": "Review code for production readiness — correctness, operability, testability, backward compatibility, readability, and long-term maintainability.",
+      "mode": "subagent",
+      "system": "{file:../agents/code-review-bar-raiser.md}",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": ".bla/reviews/*/code-review.md", "effect": "allow" },
+      ],
+    },
+    "coe-reviewer": {
+      "description": "Review a Correction of Errors document for root-cause depth, mechanisms over intentions, blameless framing, and concrete action items with owners and dates.",
+      "mode": "subagent",
+      "system": "{file:../agents/coe-reviewer.md}",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+      ],
+    },
+    "design-bar-raiser": {
+      "description": "Review a design document for technical soundness, honest alternatives, capacity and cost planning, operability, and pattern-catalog fit.",
+      "mode": "subagent",
+      "system": "{file:../agents/design-bar-raiser.md}",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": ".bla/design/*/review-checklist.md", "effect": "allow" },
+      ],
+    },
+    "doc-bar-raiser": {
+      "description": "Review PR/FAQs and written narratives for customer obsession, clarity, data over opinion, and genuinely hard FAQs; in /onboard Path B, surface the questions only a human can answer.",
+      "mode": "subagent",
+      "system": "{file:../agents/doc-bar-raiser.md}",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": ".bla/working-backwards/*/bar-raiser-questions.md", "effect": "allow" },
+      ],
+    },
+    "implementation-verifier": {
+      "description": "Verify that an implementation satisfies the spec's properties and requirements through property-based testing, interface conformance checking, and regression detection.",
+      "mode": "subagent",
+      "system": "{file:../agents/implementation-verifier.md}",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": ".bla/specs/*/implementation-review.md", "effect": "allow" },
+      ],
+    },
+    "ops-bar-raiser": {
+      "description": "Review designs, code, and launch plans for operational readiness — monitoring, alarms, deployment safety, recoverability, debuggability, capacity, and runbooks.",
+      "mode": "subagent",
+      "system": "{file:../agents/ops-bar-raiser.md}",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": ".bla/reviews/*/orr-checklist.md", "effect": "allow" },
+      ],
+    },
+    "principal-engineer": {
+      "description": "Break ties on disputed design decisions with a long-term, system-wide call that names the trade-off explicitly and states which side to take.",
+      "mode": "subagent",
+      "system": "{file:../agents/principal-engineer.md}",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+      ],
+    },
+    "requirements-analyzer": {
+      "description": "Analyze a requirements document across all requirements at once to detect contradictions, gaps, and ambiguities that only become visible when requirements interact.",
+      "mode": "subagent",
+      "system": "{file:../agents/requirements-analyzer.md}",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": ".bla/specs/*/requirements-analysis.md", "effect": "allow" },
+      ],
+    },
+    "security-guardian": {
+      "description": "Review code, designs, and configurations for security vulnerabilities, unsafe data handling, weak access control, and unnecessary blast radius.",
+      "mode": "subagent",
+      "system": "{file:../agents/security-guardian.md}",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": ".bla/design/*/threat-model.md", "effect": "allow" },
+      ],
+    },
+    "task-planner": {
+      "description": "Decompose a design into a dependency-ordered tasks.md that maximizes parallelism, marks one-way doors, and traces every task to a requirement.",
+      "mode": "subagent",
+      "system": "{file:../agents/task-planner.md}",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "edit", "resource": ".bla/specs/*/tasks.md", "effect": "allow" },
+      ],
+    },
+  },
+}
